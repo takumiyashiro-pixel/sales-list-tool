@@ -1,0 +1,442 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>🏆 営業リスト自動収集ツール</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: sans-serif; background: #f8fafc; color: #222; }
+    header { background: #1a1a2e; color: #fff; padding: 14px 24px; display: flex; align-items: center; gap: 12px; }
+    header h1 { font-size: 17px; }
+    .badges { margin-left: auto; display: flex; gap: 8px; }
+    .badge { padding: 3px 10px; border-radius: 20px; font-size: 12px; font-weight: bold; }
+    .badge-green { background: #d1fae5; color: #065f46; }
+    .badge-gray  { background: #e5e7eb; color: #374151; }
+    .badge-red   { background: #fee2e2; color: #991b1b; }
+    main { max-width: 1300px; margin: 0 auto; padding: 16px; }
+
+    /* APIキー */
+    .api-box { background: #fff; border: 1px solid #e2e8f0; border-radius: 10px; padding: 14px; margin-bottom: 14px; }
+    .api-box label { font-size: 13px; font-weight: bold; display: block; margin-bottom: 6px; }
+    .api-row { display: flex; gap: 8px; }
+    .api-row input { flex: 1; padding: 8px 12px; font-size: 13px; border: 1px solid #d1d5db; border-radius: 8px; font-family: monospace; }
+    .api-status { padding: 8px 12px; border-radius: 8px; font-size: 12px; display: flex; align-items: center; white-space: nowrap; }
+
+    /* タブ */
+    .tabs { display: flex; border-bottom: 2px solid #e5e7eb; margin-bottom: 14px; }
+    .tab { padding: 8px 20px; border: none; border-radius: 6px 6px 0 0; cursor: pointer; font-size: 13px; background: transparent; color: #666; }
+    .tab.active { background: #4f46e5; color: #fff; font-weight: bold; }
+
+    /* 入力エリア */
+    .input-area { background: #fff; border: 1px solid #e2e8f0; border-radius: 10px; padding: 16px; }
+    .input-area p { font-size: 13px; color: #666; margin-bottom: 8px; }
+    textarea { width: 100%; height: 180px; padding: 10px; font-size: 13px; border: 1px solid #ddd; border-radius: 8px; resize: vertical; font-family: monospace; }
+    
+    /* 進捗バー */
+    .progress-box { background: #fff; border: 1px solid #e2e8f0; border-radius: 10px; padding: 12px; margin-bottom: 12px; display: none; }
+    .progress-box.show { display: block; }
+    .progress-label { display: flex; justify-content: space-between; font-size: 13px; margin-bottom: 6px; }
+    .progress-track { background: #e2e8f0; border-radius: 99px; height: 10px; overflow: hidden; }
+    .progress-fill { background: #4f46e5; height: 100%; border-radius: 99px; transition: width 0.4s ease; }
+
+    /* ボタン群 */
+    .actions { display: flex; gap: 8px; margin-bottom: 12px; flex-wrap: wrap; align-items: center; }
+    button { padding: 9px 18px; border: none; border-radius: 8px; cursor: pointer; font-size: 13px; font-weight: bold; }
+    .btn-primary  { background: #4f46e5; color: #fff; }
+    .btn-danger   { background: #ef4444; color: #fff; }
+    .btn-warning  { background: #f59e0b; color: #fff; }
+    .btn-success  { background: #059669; color: #fff; }
+    .btn-gray     { background: #6b7280; color: #fff; }
+    .btn-outline  { background: #fee2e2; color: #ef4444; border: 1px solid #fca5a5; margin-left: auto; }
+    button:disabled { opacity: 0.4; cursor: not-allowed; }
+
+    /* 確認ダイアログ */
+    .confirm-box { display: flex; align-items: center; gap: 8px; background: #fff3cd; padding: 8px 14px; border-radius: 8px; border: 1px solid #ffc107; margin-left: auto; }
+    .confirm-box span { font-size: 13px; color: #856404; }
+
+    /* テーブル */
+    .table-wrap { overflow-x: auto; background: #fff; border-radius: 10px; border: 1px solid #e2e8f0; }
+    table { border-collapse: collapse; width: 100%; font-size: 12px; }
+    th { background: #1a1a2e; color: #fff; padding: 8px 10px; text-align: left; white-space: nowrap; border: 1px solid #333; position: sticky; top: 0; }
+    td { padding: 6px 8px; border: 1px solid #e5e7eb; max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    tr.done   { background: #f0fdf4; }
+    tr.error  { background: #fef2f2; }
+    tr.loading{ background: #fffbeb; }
+    td a { color: #4f46e5; }
+    td.num { color: #999; width: 36px; }
+    td.status { width: 60px; }
+    .err-msg { color: #ef4444; font-size: 10px; margin-left: 4px; }
+
+    /* 空状態 */
+    .empty { text-align: center; padding: 60px; color: #aaa; }
+
+    /* メッセージ */
+    .msg { font-size: 13px; font-weight: bold; color: #059669; }
+  </style>
+</head>
+<body>
+
+<header>
+  <h1>🏆 営業リスト自動収集ツール</h1>
+  <div class="badges" id="badges"></div>
+</header>
+
+<main>
+
+  <!-- APIキー -->
+  <div class="api-box">
+    <label>🔑 Anthropic APIキー（入力するとブラウザに保存されます）</label>
+    <div class="api-row">
+      <input type="password" id="apiKey" placeholder="sk-ant-..." oninput="saveApiKey()">
+      <div class="api-status" id="apiStatus" style="background:#fee2e2">❌ 未設定</div>
+    </div>
+    <p style="margin-top:6px;font-size:11px;color:#9ca3af">
+      console.anthropic.com でAPIキーを発行してください。キーはこのブラウザのみに保存されます。
+    </p>
+  </div>
+
+  <!-- タブ -->
+  <div class="tabs">
+    <button class="tab active" onclick="switchTab('input')" id="tab-input">➕ データ追加</button>
+    <button class="tab" onclick="switchTab('list')" id="tab-list">📋 リスト（<span id="tab-count">0</span>件）</button>
+  </div>
+
+  <!-- データ追加 -->
+  <div id="pane-input">
+    <div class="input-area">
+      <p>スプレッドシートから <strong>B列（団体名）・C列（住所）・D列（競技）</strong> をコピーして貼り付けてください。重複する団体名は自動スキップされます。</p>
+      <textarea id="inputText" placeholder="団体名&#9;住所&#9;競技&#10;東京都サッカー協会&#9;東京都新宿区1-1&#9;サッカー"></textarea>
+      <br>
+      <button class="btn-primary" style="margin-top:8px" onclick="addRows()">リストに追加 →</button>
+    </div>
+  </div>
+
+  <!-- リスト -->
+  <div id="pane-list" style="display:none">
+
+    <!-- 進捗バー -->
+    <div class="progress-box" id="progressBox">
+      <div class="progress-label">
+        <span>🔍 検索中: <strong id="progressName">...</strong></span>
+        <span id="progressText" style="color:#6b7280"></span>
+      </div>
+      <div class="progress-track">
+        <div class="progress-fill" id="progressFill" style="width:0%"></div>
+      </div>
+    </div>
+
+    <!-- アクション -->
+    <div class="actions" id="actions"></div>
+
+    <!-- テーブル -->
+    <div id="tableWrap">
+      <div class="empty">データがありません。「データ追加」タブから貼り付けてください。</div>
+    </div>
+
+  </div>
+</main>
+
+<script>
+const COLS = ['電話番号','電話ハイフンなし','問い合わせフォーム','問い合わせメアド','担当者','公式LINE','インスタ/FB','WEBサイト'];
+const STORAGE_KEY = 'sales_rows_v1';
+const BATCH = 30;
+
+let rows = [];
+let running = false;
+let shouldStop = false;
+let progDone = 0;
+let progTotal = 0;
+
+// ── 初期化 ──────────────────────────
+window.onload = () => {
+  const key = localStorage.getItem('anthropic_api_key') || '';
+  document.getElementById('apiKey').value = key;
+  updateApiStatus(key);
+  const saved = localStorage.getItem(STORAGE_KEY);
+  if (saved) {
+    try { rows = JSON.parse(saved); } catch(e) { rows = []; }
+  }
+  renderAll();
+  if (rows.length > 0) switchTab('list');
+};
+
+// ── APIキー ──────────────────────────
+function saveApiKey() {
+  const key = document.getElementById('apiKey').value.trim();
+  localStorage.setItem('anthropic_api_key', key);
+  updateApiStatus(key);
+}
+function updateApiStatus(key) {
+  const el = document.getElementById('apiStatus');
+  if (key) { el.textContent = '✅ 設定済み'; el.style.background = '#d1fae5'; }
+  else      { el.textContent = '❌ 未設定';  el.style.background = '#fee2e2'; }
+}
+function getApiKey() { return localStorage.getItem('anthropic_api_key') || ''; }
+
+// ── タブ ──────────────────────────────
+function switchTab(tab) {
+  document.getElementById('pane-input').style.display = tab === 'input' ? '' : 'none';
+  document.getElementById('pane-list').style.display  = tab === 'list'  ? '' : 'none';
+  document.getElementById('tab-input').classList.toggle('active', tab === 'input');
+  document.getElementById('tab-list').classList.toggle('active',  tab === 'list');
+}
+
+// ── データ追加 ────────────────────────
+function addRows() {
+  const raw = document.getElementById('inputText').value.trim();
+  if (!raw) return;
+  const existing = new Set(rows.map(r => r.団体名));
+  const newRows = raw.split('\n').map(line => {
+    const p = line.split('\t');
+    return { 団体名: p[0]?.trim()||'', 住所: p[1]?.trim()||'', 競技: p[2]?.trim()||'',
+      電話番号:'', 電話ハイフンなし:'', 問い合わせフォーム:'', 問い合わせメアド:'',
+      担当者:'', 公式LINE:'', 'インスタ/FB':'', WEBサイト:'',
+      _status:'pending', _error:'' };
+  }).filter(r => r.団体名 && !existing.has(r.団体名));
+  rows = [...rows, ...newRows];
+  save();
+  document.getElementById('inputText').value = '';
+  renderAll();
+  switchTab('list');
+}
+
+// ── 保存 ──────────────────────────────
+function save() { localStorage.setItem(STORAGE_KEY, JSON.stringify(rows)); }
+
+// ── 検索 ──────────────────────────────
+async function runBatch() {
+  const apiKey = getApiKey();
+  if (!apiKey) { alert('APIキーを入力してください'); return; }
+  const pending = rows.filter(r => r._status === 'pending' || r._status === 'error').slice(0, BATCH);
+  if (!pending.length) return;
+  shouldStop = false;
+  running = true;
+  progDone = 0;
+  progTotal = pending.length;
+  updateProgress(0, pending.length, '');
+  document.getElementById('progressBox').classList.add('show');
+  renderActions();
+
+  for (const target of pending) {
+    if (shouldStop) break;
+    const idx = rows.findIndex(r => r.団体名 === target.団体名);
+    if (idx === -1) continue;
+    rows[idx]._status = 'loading';
+    rows[idx]._error = '';
+    renderRow(idx);
+    updateProgress(progDone, progTotal, rows[idx].団体名);
+
+    try {
+      const info = await searchOne(rows[idx], apiKey);
+      Object.assign(rows[idx], info);
+      rows[idx]._status = 'done';
+    } catch(e) {
+      rows[idx]._status = 'error';
+      rows[idx]._error = e.message;
+    }
+    save();
+    progDone++;
+    renderRow(idx);
+    updateProgress(progDone, progTotal, '');
+    await sleep(700);
+  }
+
+  // loadingをpendingに戻す
+  rows = rows.map(r => r._status === 'loading' ? {...r, _status:'pending'} : r);
+  save();
+  running = false;
+  document.getElementById('progressBox').classList.remove('show');
+  renderAll();
+}
+
+function stopBatch() { shouldStop = true; }
+
+function retryErrors() {
+  rows = rows.map(r => r._status === 'error' ? {...r, _status:'pending', _error:''} : r);
+  save(); renderAll();
+}
+
+async function searchOne(row, apiKey) {
+  const res = await fetch('https://api.anthropic.com/v1/messages', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'x-api-key': apiKey,
+      'anthropic-version': '2023-06-01'
+    },
+    body: JSON.stringify({
+      model: 'claude-sonnet-4-20250514',
+      max_tokens: 1000,
+      tools: [{ type: 'web_search_20250305', name: 'web_search' }],
+      messages: [{
+        role: 'user',
+        content: `以下のスポーツ団体の公開連絡先を調べてJSON形式のみで返してください。見つからない場合は"*"にしてください。\n団体名:${row.団体名}\n住所:${row.住所}\n競技:${row.競技}\n{"電話番号":"","問い合わせフォーム":"","問い合わせメアド":"","担当者":"","公式LINE":"","インスタ/FB":"","WEBサイト":""}`
+      }]
+    })
+  });
+  if (!res.ok) {
+    const body = await res.text().catch(() => '');
+    throw new Error(`HTTP ${res.status}: ${body.slice(0,80)}`);
+  }
+  const data = await res.json();
+  if (data.error) throw new Error(data.error.message);
+  const text = (data.content || []).map(b => b.type === 'text' ? b.text : '').join('');
+  const match = text.match(/\{[\s\S]*?\}/);
+  if (!match) throw new Error('JSON未返却');
+  const result = JSON.parse(match[0]);
+  const tel = result['電話番号'] || '*';
+  result['電話ハイフンなし'] = tel === '*' ? '*' : tel.replace(/-/g, '');
+  return result;
+}
+
+// ── CSVダウンロード ───────────────────
+function downloadCSV() {
+  const header = ['団体名','住所','競技',...COLS];
+  const lines = rows.map(r => header.map(c => {
+    const v = String(r[c] || '*').replace(/"/g, '""');
+    return `"${v}"`;
+  }).join(','));
+  const csv = '\uFEFF' + [header.join(','), ...lines].join('\n');
+  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a'); a.href = url;
+  a.download = `営業リスト_${new Date().toISOString().slice(0,10)}.csv`;
+  a.click(); URL.revokeObjectURL(url);
+}
+
+function copyTSV(onlyDone) {
+  const target = onlyDone ? rows.filter(r => r._status === 'done') : rows;
+  const header = ['団体名','住所','競技',...COLS].join('\t');
+  const lines = target.map(r => ['団体名','住所','競技',...COLS].map(c => r[c]||'*').join('\t'));
+  navigator.clipboard.writeText([header,...lines].join('\n'))
+    .then(() => showMsg(onlyDone ? '完了分をTSVコピーしました！' : '全件TSVコピーしました！'));
+}
+
+function showMsg(text) {
+  const el = document.getElementById('copyMsg');
+  if (el) { el.textContent = text; setTimeout(() => el.textContent = '', 2500); }
+}
+
+// ── リセット ──────────────────────────
+let confirmingReset = false;
+function confirmReset() {
+  confirmingReset = true; renderActions();
+}
+function cancelReset() {
+  confirmingReset = false; renderActions();
+}
+function doReset() {
+  rows = []; save(); confirmingReset = false; renderAll(); switchTab('input');
+}
+
+// ── 進捗 ──────────────────────────────
+function updateProgress(done, total, name) {
+  const pct = total > 0 ? Math.round(done / total * 100) : 0;
+  document.getElementById('progressFill').style.width = pct + '%';
+  document.getElementById('progressText').textContent = `${done} / ${total}件（${pct}%）`;
+  document.getElementById('progressName').textContent = name || '...';
+}
+
+// ── レンダリング ──────────────────────
+function renderAll() {
+  renderBadges();
+  updateTabCount();
+  renderActions();
+  renderTable();
+}
+
+function renderBadges() {
+  const done  = rows.filter(r => r._status === 'done').length;
+  const pend  = rows.filter(r => r._status === 'pending' || r._status === 'error').length;
+  const err   = rows.filter(r => r._status === 'error').length;
+  let html = '';
+  if (rows.length > 0) {
+    html += `<span class="badge badge-green">✅ ${done}件完了</span>`;
+    html += `<span class="badge badge-gray">⬜ ${pend}件未処理</span>`;
+    if (err > 0) html += `<span class="badge badge-red">❌ ${err}件エラー</span>`;
+  }
+  document.getElementById('badges').innerHTML = html;
+}
+
+function updateTabCount() {
+  document.getElementById('tab-count').textContent = rows.length;
+}
+
+function renderActions() {
+  const done  = rows.filter(r => r._status === 'done').length;
+  const pend  = rows.filter(r => r._status === 'pending' || r._status === 'error').length;
+  const err   = rows.filter(r => r._status === 'error').length;
+  let html = '';
+
+  if (!running && pend > 0) {
+    html += `<button class="btn-primary" onclick="runBatch()">▶ ${Math.min(pend,BATCH)}件を検索開始</button>`;
+  }
+  if (running) {
+    html += `<button class="btn-danger" onclick="stopBatch()">⏹ 停止</button>`;
+  }
+  if (!running && err > 0) {
+    html += `<button class="btn-warning" onclick="retryErrors()">🔄 エラー${err}件を再試行</button>`;
+  }
+  if (!running && done > 0) {
+    html += `<button class="btn-success" onclick="downloadCSV()">⬇ CSVダウンロード</button>`;
+    html += `<button class="btn-success" onclick="copyTSV(true)">📋 完了分TSVコピー</button>`;
+    html += `<button class="btn-gray" onclick="copyTSV(false)">📋 全件TSVコピー</button>`;
+  }
+  html += `<span class="msg" id="copyMsg"></span>`;
+
+  if (!running && rows.length > 0 && !confirmingReset) {
+    html += `<button class="btn-outline" onclick="confirmReset()">🗑 全リセット</button>`;
+  }
+  if (confirmingReset) {
+    html += `<div class="confirm-box" style="margin-left:auto">
+      <span>⚠️ 全データを削除しますか？</span>
+      <button class="btn-danger" style="padding:5px 12px" onclick="doReset()">削除する</button>
+      <button class="btn-gray"   style="padding:5px 12px" onclick="cancelReset()">キャンセル</button>
+    </div>`;
+  }
+
+  document.getElementById('actions').innerHTML = html;
+}
+
+function renderTable() {
+  if (rows.length === 0) {
+    document.getElementById('tableWrap').innerHTML = '<div class="empty">データがありません。「データ追加」タブから貼り付けてください。</div>';
+    return;
+  }
+  const heads = ['#','状態','団体名','住所','競技',...COLS];
+  let html = `<div class="table-wrap"><table><thead><tr>${heads.map(h=>`<th>${h}</th>`).join('')}</tr></thead><tbody>`;
+  rows.forEach((row, i) => { html += buildRow(row, i); });
+  html += '</tbody></table></div>';
+  document.getElementById('tableWrap').innerHTML = html;
+}
+
+function renderRow(idx) {
+  const row = rows[idx];
+  const tr = document.querySelector(`tr[data-idx="${idx}"]`);
+  if (tr) tr.outerHTML = buildRow(row, idx);
+}
+
+function buildRow(row, i) {
+  const icons = { done:'✅', error:'❌', loading:'⏳', pending:'⬜' };
+  const cls = ['done','error','loading'].includes(row._status) ? row._status : '';
+  const allCols = ['団体名','住所','競技',...COLS];
+  const cells = allCols.map(c => {
+    const v = row[c] || '';
+    if ((c === 'WEBサイト' || c === '問い合わせフォーム') && v && v !== '*') {
+      return `<td><a href="${v}" target="_blank" rel="noreferrer">${v}</a></td>`;
+    }
+    return `<td style="color:${v==='*'?'#ccc':'#222'}">${v}</td>`;
+  }).join('');
+  const errHtml = row._error ? `<span class="err-msg">(${row._error.slice(0,20)})</span>` : '';
+  return `<tr class="${cls}" data-idx="${i}">
+    <td class="num">${i+1}</td>
+    <td class="status" title="${row._error||''}">${icons[row._status]||'⬜'}${errHtml}</td>
+    ${cells}
+  </tr>`;
+}
+
+function sleep(ms) { return new Promise(r => setTimeout(r, ms)); }
+</script>
+</body>
+</html>
